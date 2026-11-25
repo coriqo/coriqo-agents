@@ -1,0 +1,48 @@
+{
+  "_note": "Hand-written to mirror the documented Microsoft Graph v1.0 response shapes. NOT recorded from a live tenant. Fake tokens and a synthetic domain.",
+  "_doc": {
+    "token": "https://learn.microsoft.com/entra/identity-platform/v2-oauth2-client-creds-grant-flow#get-a-token",
+    "users": "https://learn.microsoft.com/graph/api/user-list?view=graph-rest-1.0",
+    "signInActivity": "https://learn.microsoft.com/graph/api/resources/signinactivity?view=graph-rest-1.0",
+    "mfa": "https://learn.microsoft.com/graph/api/authenticationmethodsroot-list-userregistrationdetails?view=graph-rest-1.0",
+    "groups": "https://learn.microsoft.com/graph/api/group-list-members?view=graph-rest-1.0",
+    "roles": "https://learn.microsoft.com/graph/api/directoryrole-list-members?view=graph-rest-1.0"
+  },
+  "token": {"token_type": "Bearer", "expires_in": 3599, "ext_expires_in": 3599, "access_token": "fake-entra-access-token-0001"},
+  "users_page1": {
+    "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users(id,mail)",
+    "@odata.nextLink": "https://graph.microsoft.com/v1.0/users?$select=id&$top=200&$skiptoken=PAGE2",
+    "value": [
+      {"id": "u1", "mail": "Ada.Okafor@example.test", "userPrincipalName": "ada.okafor@example.test", "accountEnabled": true,
+       "userType": "Member", "employeeId": "E-100", "employeeHireDate": "2024-02-05T08:00:00Z", "department": "Finance"},
+      {"id": "u2", "mail": null, "userPrincipalName": "ben.ito@example.test", "accountEnabled": false,
+       "userType": "Member", "employeeId": null, "employeeHireDate": null, "department": null}
+    ]
+  },
+  "users_page2": {
+    "value": [
+      {"id": "u3", "mail": "guest.auditor@partner.test", "userPrincipalName": "guest.auditor_partner.test#EXT#@example.onmicrosoft.com",
+       "accountEnabled": true, "userType": "Guest"},
+      {"id": "u4", "mail": null, "userPrincipalName": "svc-noreply", "accountEnabled": true, "userType": "Member"}
+    ]
+  },
+  "sign_in": {
+    "value": [
+      {"id": "u1", "signInActivity": {"lastSignInDateTime": "2026-11-09T07:00:00Z", "lastSuccessfulSignInDateTime": "2026-11-10T08:00:00Z"}},
+      {"id": "u2", "signInActivity": {}}
+    ]
+  },
+  "mfa": {
+    "value": [
+      {"id": "u1", "userPrincipalName": "ada.okafor@example.test", "isMfaRegistered": true, "isMfaCapable": true},
+      {"id": "u2", "userPrincipalName": "ben.ito@example.test", "isMfaRegistered": false, "isMfaCapable": false}
+    ]
+  },
+  "groups": {"value": [{"id": "g1", "displayName": "Finance Approvers"}, {"id": "g2", "displayName": "All staff"}]},
+  "group_members": {
+    "g1": {"value": [{"@odata.type": "#microsoft.graph.user", "id": "u1"}, {"@odata.type": "#microsoft.graph.group", "id": "g2"}]},
+    "g2": {"value": [{"@odata.type": "#microsoft.graph.user", "id": "u1"}, {"@odata.type": "#microsoft.graph.user", "id": "u2"}, {"@odata.type": "#microsoft.graph.user", "id": "u3"}]}
+  },
+  "roles": {"value": [{"id": "r1", "displayName": "Global Reader"}]},
+  "role_members": {"r1": {"value": [{"@odata.type": "#microsoft.graph.user", "id": "u2"}]}}
+}

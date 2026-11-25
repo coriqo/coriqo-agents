@@ -1,0 +1,9 @@
+email,employee_id,status,start_date,end_date,manager_email,department,in_scope,roles,groups
+mira.vance@example.test,E1001,active,2024-02-05,,,Compliance,true,control owner,grc
+theo.bright@example.test,E1002,active,2023-06-12,,mira.vance@example.test,Engineering,true,developer,eng;oncall
+lena.park@example.test,E1003,active,2025-01-13,,mira.vance@example.test,Operations,true,analyst,ops
+owen.reed@example.test,E1004,leaver,2022-04-04,2026-10-30,mira.vance@example.test,Operations,true,analyst,ops
+sara.lindqvist@example.test,E1005,leaver,2021-09-20,2026-09-15,mira.vance@example.test,Finance,true,approver,finance
+jonah.cole@example.test,E1006,active,2026-11-02,,theo.bright@example.test,Engineering,true,developer,eng
+iris.novak@example.test,C2001,active,2026-01-12,,theo.bright@example.test,Engineering,false,contractor,eng
+felix.marsh@example.test,E1007,active,2026-11-05,,lena.park@example.test,Operations,true,analyst,ops

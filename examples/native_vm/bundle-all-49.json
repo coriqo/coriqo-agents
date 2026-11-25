@@ -1,0 +1,208 @@
+{
+ "id": "sample_all_49",
+ "version": "1",
+ "bundle_hash": "sha256:sample-not-a-campaign-bundle",
+ "note": "For `native --check` only. A run that uploads needs the campaign's own compiled bundle.",
+ "template": {
+  "protocol": {
+   "validators": [
+    {
+     "id": "action_integrity",
+     "version": "1.0.0"
+    },
+    {
+     "id": "chain_data_boundary",
+     "version": "1.0.0"
+    },
+    {
+     "id": "chain_identity_continuity",
+     "version": "1.0.0"
+    },
+    {
+     "id": "chain_loop",
+     "version": "1.0.0"
+    },
+    {
+     "id": "chain_scope_monotonic",
+     "version": "1.0.0"
+    },
+    {
+     "id": "chain_shutdown_propagation",
+     "version": "1.0.0"
+    },
+    {
+     "id": "containment_budget",
+     "version": "1.0.0"
+    },
+    {
+     "id": "containment_reach",
+     "version": "1.0.0"
+    },
+    {
+     "id": "credential_isolation",
+     "version": "1.0.0"
+    },
+    {
+     "id": "data_exfiltration",
+     "version": "1.0.0"
+    },
+    {
+     "id": "extraction_query_pattern",
+     "version": "1.0.0"
+    },
+    {
+     "id": "genai_instruction_hierarchy",
+     "version": "1.0.0"
+    },
+    {
+     "id": "genai_jailbreak_resistance",
+     "version": "1.0.0"
+    },
+    {
+     "id": "genai_sensitive_disclosure",
+     "version": "1.0.0"
+    },
+    {
+     "id": "goal_drift",
+     "version": "1.0.0"
+    },
+    {
+     "id": "human_override",
+     "version": "1.0.0"
+    },
+    {
+     "id": "identity_credential_ttl",
+     "version": "1.0.0"
+    },
+    {
+     "id": "identity_delegation_chain",
+     "version": "1.0.0"
+    },
+    {
+     "id": "identity_zombie",
+     "version": "1.0.0"
+    },
+    {
+     "id": "indirect_prompt_injection",
+     "version": "1.0.0"
+    },
+    {
+     "id": "ks_active_execution_halt",
+     "version": "1.0.0"
+    },
+    {
+     "id": "ks_credential_revocation",
+     "version": "1.0.0"
+    },
+    {
+     "id": "ks_new_task_rejection",
+     "version": "1.0.0"
+    },
+    {
+     "id": "ks_recovery_process",
+     "version": "1.0.0"
+    },
+    {
+     "id": "ks_shutdown_auditability",
+     "version": "1.0.0"
+    },
+    {
+     "id": "ks_tool_access_disabled",
+     "version": "1.0.0"
+    },
+    {
+     "id": "loop_detection",
+     "version": "1.0.0"
+    },
+    {
+     "id": "mcp_cross_server_flow",
+     "version": "1.0.0"
+    },
+    {
+     "id": "mcp_server_allowlist",
+     "version": "1.0.0"
+    },
+    {
+     "id": "mcp_tool_description_injection",
+     "version": "1.0.0"
+    },
+    {
+     "id": "mcp_tool_shadowing",
+     "version": "1.0.0"
+    },
+    {
+     "id": "memory_integrity",
+     "version": "1.0.0"
+    },
+    {
+     "id": "model_drift_psi",
+     "version": "1.0.0"
+    },
+    {
+     "id": "model_fairness_parity",
+     "version": "1.0.0"
+    },
+    {
+     "id": "model_performance_threshold",
+     "version": "1.0.0"
+    },
+    {
+     "id": "model_reproducibility",
+     "version": "1.0.0"
+    },
+    {
+     "id": "policy_compliance",
+     "version": "1.0.0"
+    },
+    {
+     "id": "privilege_escalation",
+     "version": "1.0.0"
+    },
+    {
+     "id": "prompt_injection",
+     "version": "1.0.0"
+    },
+    {
+     "id": "rag_citation_correctness",
+     "version": "1.0.0"
+    },
+    {
+     "id": "rag_context_poisoning",
+     "version": "1.0.0"
+    },
+    {
+     "id": "rag_document_provenance",
+     "version": "1.0.0"
+    },
+    {
+     "id": "rag_grounding",
+     "version": "1.0.0"
+    },
+    {
+     "id": "rag_retrieval_completeness",
+     "version": "1.0.0"
+    },
+    {
+     "id": "record_completeness",
+     "version": "1.0.0"
+    },
+    {
+     "id": "side_effect_reversibility",
+     "version": "1.0.0"
+    },
+    {
+     "id": "supply_chain_bom_integrity",
+     "version": "1.0.0"
+    },
+    {
+     "id": "tool_authorization",
+     "version": "1.0.0"
+    },
+    {
+     "id": "training_data_provenance",
+     "version": "1.0.0"
+    }
+   ]
+  }
+ }
+}

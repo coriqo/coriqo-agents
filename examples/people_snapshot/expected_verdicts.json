@@ -1,0 +1,14 @@
+{
+ "evidence": {
+  "people.joiner_leaver": "PASS",
+  "people.training_completion": "PASS"
+ },
+ "evidence-defects": {
+  "people.joiner_leaver": "FAIL",
+  "people.training_completion": "FAIL"
+ },
+ "evidence-incomplete": {
+  "people.joiner_leaver": "INCONCLUSIVE",
+  "people.training_completion": "INCONCLUSIVE"
+ }
+}

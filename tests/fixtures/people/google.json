@@ -1,0 +1,32 @@
+{
+  "_note": "Hand-written to mirror the documented Admin SDK Directory API response shapes. NOT recorded from a live domain. Synthetic domain.",
+  "_doc": {
+    "users": "https://developers.google.com/workspace/admin/directory/reference/rest/v1/users/list",
+    "groups": "https://developers.google.com/workspace/admin/directory/reference/rest/v1/groups/list",
+    "members": "https://developers.google.com/workspace/admin/directory/reference/rest/v1/members/list",
+    "roles": "https://developers.google.com/workspace/admin/directory/reference/rest/v1/roles/list",
+    "roleAssignments": "https://developers.google.com/workspace/admin/directory/reference/rest/v1/roleAssignments/list",
+    "serviceAccountToken": "https://developers.google.com/identity/protocols/oauth2/service-account#httprest"
+  },
+  "users_page1": {
+    "nextPageToken": "TOKEN2",
+    "users": [
+      {"id": "100", "primaryEmail": "Ada.Okafor@example.test", "suspended": false, "archived": false, "isEnrolledIn2Sv": true,
+       "isAdmin": true, "lastLoginTime": "2026-11-10T09:00:00.000Z",
+       "externalIds": [{"type": "organization", "value": "E-100"}],
+       "relations": [{"type": "manager", "value": "Cy.Moreau@example.test"}],
+       "organizations": [{"department": "Finance", "primary": true}]}
+    ]
+  },
+  "users_page2": {
+    "users": [
+      {"id": "101", "primaryEmail": "ben.ito@example.test", "suspended": true, "archived": false, "isEnrolledIn2Sv": false,
+       "isAdmin": false, "lastLoginTime": "1970-01-01T00:00:00.000Z"}
+    ]
+  },
+  "groups": {"groups": [{"id": "g1", "name": "Finance Approvers", "email": "finance-approvers@example.test"}]},
+  "members": {"g1": {"members": [{"id": "100", "type": "USER", "email": "ada.okafor@example.test"}, {"id": "gx", "type": "GROUP"}]}},
+  "roles": {"items": [{"roleId": "9001", "roleName": "_SEED_ADMIN_ROLE"}, {"roleId": "9002", "roleName": "Help Desk Admin"}]},
+  "role_assignments": {"items": [{"roleId": "9001", "assignedTo": "100", "scopeType": "CUSTOMER"}, {"roleId": "9002", "assignedTo": "101", "scopeType": "CUSTOMER"}]},
+  "token": {"access_token": "fake-google-access-token-0001", "expires_in": 3599, "token_type": "Bearer"}
+}

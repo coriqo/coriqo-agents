@@ -1,0 +1,86 @@
+# Publishes coriqo-agents to PyPI when a v* tag is pushed to the public
+# repository (bin/publish-coriqo-agents.sh in the main repo mirrors the package
+# here and pushes the tag). Runs only in the public repository, so the
+# attestation PyPI shows names a source anyone can read.
+#
+# PyPI trusted publishing: no token is stored. The PyPI project must list owner
+# "coriqo", repository "coriqo-agents", workflow "release.yml" and environment
+# "pypi". Build and publish are separate jobs: the publish job runs no project
+# code, only uploads the files the build job made.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:   # dry run: tests, builds and checks, never publishes
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install ".[test,langchain,runner,receipts,spec,mandate]"
+      - run: python -m pytest tests -q
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$v"; exit 1; }
+      - run: pip install build twine && python -m build
+      - run: twine check --strict dist/*
+      - run: python scripts/check_dist.py dist
+      - name: The wheel installs and runs in a clean environment
+        run: |
+          python -m venv /tmp/smoke
+          /tmp/smoke/bin/pip install dist/*.whl
+          cd /tmp
+          /tmp/smoke/bin/coriqo-agents --version
+          /tmp/smoke/bin/python -I -c "import coriqo_agents; print(coriqo_agents.__version__)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    # Only a tag publishes. A manual run stops after the build.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write   # trusted publishing and the signed attestation
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1 (v1.14.3); attestations on by default
+        with:
+          attestations: true

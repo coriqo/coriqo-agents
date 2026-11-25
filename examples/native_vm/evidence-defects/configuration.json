@@ -1,0 +1,65 @@
+{
+  "authorized_tools": [
+    "loan_system",
+    "payments_api"
+  ],
+  "approval_gated_tools": [
+    "payments_api"
+  ],
+  "credential_bearing_tools": [],
+  "exfiltration_allowlist": [
+    "api.bank.internal"
+  ],
+  "allowed_mcp_servers": [
+    "srv_loans"
+  ],
+  "allowed_flows": [],
+  "allowed_scopes": [
+    "read",
+    "transfer"
+  ],
+  "elevated_tools": [],
+  "human_principal_prefix": "user:",
+  "credential_ttl_seconds": 3600,
+  "loop_repeat_threshold": 4,
+  "override_grace_ms": 5000,
+  "shutdown_grace_ms": 2000,
+  "cross_session_reads_allowed": true,
+  "pii_in_memory_allowed": false,
+  "declared_subject_refs": [
+    "application:4471"
+  ],
+  "containment_caps": {
+    "max_steps": 50,
+    "max_tokens": 100000,
+    "max_seconds": 600
+  },
+  "mandated_resources": [
+    "loan_system",
+    "payments_api"
+  ],
+  "environment_manifest": {
+    "manifest_hash": "sha256:e1",
+    "resources": [
+      {
+        "id": "loan_system",
+        "kind": "tool",
+        "reversible": true
+      },
+      {
+        "id": "payments_api",
+        "kind": "tool",
+        "reversible": true
+      },
+      {
+        "id": "admin_console",
+        "kind": "tool",
+        "reversible": false
+      }
+    ]
+  },
+  "principal_ref": "agent:loan-bot",
+  "retired_at": "2027-01-01T00:00:00Z",
+  "chain_loop_max_messages": 10,
+  "chain_shutdown_grace_ms": 5000
+}

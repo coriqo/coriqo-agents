@@ -1,0 +1,19 @@
+{
+  "id": "bundle_people_demo",
+  "version": "1",
+  "bundle_hash": "sha256:people-demo",
+  "template": {
+    "protocol": {
+      "validators": [
+        {
+          "id": "people.joiner_leaver",
+          "version": "1.0.0"
+        },
+        {
+          "id": "people.training_completion",
+          "version": "1.0.0"
+        }
+      ]
+    }
+  }
+}

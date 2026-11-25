@@ -1,0 +1,9 @@
+email,system,access_level,granted_at,revoked_at
+mira.vance@example.test,ledger,admin,2024-02-05,
+theo.bright@example.test,ledger,write,2023-06-12,
+lena.park@example.test,crm,write,2025-01-13,
+owen.reed@example.test,crm,write,2022-04-04,2026-11-02
+sara.lindqvist@example.test,ledger,approve,2021-09-20,
+jonah.cole@example.test,ledger,write,2026-10-28,
+felix.marsh@example.test,crm,read,2026-11-05,
+tessa.quill@example.test,ledger,read,2025-05-05,

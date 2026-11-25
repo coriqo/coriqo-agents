@@ -1,0 +1,8 @@
+{
+  "people.joiner_leaver": {
+    "leaver_window_days": 1
+  },
+  "people.training_completion": {
+    "completion_threshold_percent": 90
+  }
+}

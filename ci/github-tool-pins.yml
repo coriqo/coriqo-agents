@@ -1,0 +1,137 @@
+# TP-2: a pinned tool must not change without a person seeing it. Runs
+# `coriqo-agents mandate check --offline`, which starts each MCP server named in
+# coriqo.mcp-servers.yaml, hashes the tools it lists and compares them with the
+# `tool_pins` in coriqo.mandate.yaml. The job fails when a tool is new, wider,
+# reworded or marked riskier, and (on a pull request) posts what changed as a
+# comment. It needs no Coriqo account and no Coriqo secret.
+#
+# Read this before you use it:
+#   * The check RUNS the server's code: it starts the command in the launcher
+#     file, and on a pull request that file comes from the pull request. So the
+#     check job holds a read-only token and no secret, and a second job, which
+#     runs no server code, posts the comment. Environment scrubbing keeps secrets
+#     out of the server's environment; it is not a sandbox. Put
+#     coriqo.mcp-servers.yaml under CODEOWNERS, and trigger this job on
+#     `pull_request`, never on an event that runs with repository secrets on code
+#     from a fork.
+#   * A local server needs no secret. A remote server that needs a token: copy
+#     this job into your own workflow and add the variable under `env:` on the
+#     check step, using the name the launcher file lists. The check passes a
+#     server only the variables its launcher entry names.
+#
+# Exit codes: 0 no change, 1 a tool changed (the log says which and how), 2 could
+# not ask (server would not start, timed out, token variable not set). A job that
+# cannot ask fails too, so an outage never lets an unchecked tool through.
+name: coriqo-tool-pins
+
+on:
+  workflow_call:
+    inputs:
+      mandate-file:
+        description: Path to coriqo.mandate.yaml in this repository.
+        required: false
+        type: string
+        default: coriqo.mandate.yaml
+      launcher-file:
+        description: Path to coriqo.mcp-servers.yaml, the file that says how to start each server.
+        required: false
+        type: string
+        default: coriqo.mcp-servers.yaml
+      policy-file:
+        description: Optional path to a policy file that changes what each kind of change does.
+        required: false
+        type: string
+        default: ""
+      package-spec:
+        description: What pip installs. Keep a minimum version so a different major release does not change the check.
+        required: false
+        type: string
+        default: "coriqo-agents[mandate]>=1.1.0"
+
+permissions:
+  contents: read
+
+jobs:
+  coriqo-tool-pins:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # The checkout does not keep the token in .git/config: the server's code
+      # runs in this job and could read it there.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install coriqo-agents
+        env:
+          PACKAGE_SPEC: ${{ inputs.package-spec }}
+        run: pip install "$PACKAGE_SPEC"
+
+      - name: Check the pinned tools
+        id: check
+        # Every input reaches the shell through `env:`, never as an inline
+        # `${{ }}` inside `run:`: GitHub substitutes `${{ }}` into the script
+        # text before bash sees it, so a value with a quote or `;` in it would
+        # run as its own command. Read "$VAR" instead. Don't simplify this back
+        # to inline `${{ }}`. This step has no token and no secret.
+        env:
+          MANDATE_FILE: ${{ inputs.mandate-file }}
+          LAUNCHER_FILE: ${{ inputs.launcher-file }}
+          POLICY_FILE: ${{ inputs.policy-file }}
+        run: |
+          # `--flag=value` keeps a value that starts with "-" from being read as a flag.
+          args=(mandate check --offline "--mandate-file=$MANDATE_FILE" "--launcher=$LAUNCHER_FILE" --format=github)
+          if [ -n "$POLICY_FILE" ]; then args+=("--policy=$POLICY_FILE"); fi
+          report="${RUNNER_TEMP}/tool-pin-report.md"
+          # Text from a server can contain a line that starts with `::`, which the
+          # runner would read as a workflow command. Switch commands off while
+          # anything from the server is printed, with a one-time random token.
+          token="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "::stop-commands::$token"
+          set +e
+          coriqo-agents "${args[@]}" > "$report"
+          code=$?
+          set -e
+          cat "$report"
+          echo "::$token::"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the report for the comment job
+        if: steps.check.outputs.code != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tool-pin-report
+          path: ${{ runner.temp }}/tool-pin-report.md
+          if-no-files-found: ignore
+
+      - name: Fail when a tool changed or could not be checked
+        env:
+          CODE: ${{ steps.check.outputs.code }}
+        run: exit "${CODE:-2}"
+
+  # Posts what changed. Holds the only write permission and runs no server code
+  # and no code from the pull request.
+  coriqo-tool-pins-comment:
+    needs: coriqo-tool-pins
+    if: ${{ always() && github.event_name == 'pull_request' && needs.coriqo-tool-pins.result == 'failure' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tool-pin-report
+        continue-on-error: true
+
+      - name: Post the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # A pull request from a fork gets a read-only token, so the comment can
+          # fail; the check job's result is what matters.
+          if [ -s tool-pin-report.md ]; then
+            gh pr comment "$PR_NUMBER" --body-file tool-pin-report.md || echo "could not post the comment; the check result stands"
+          fi

@@ -1,0 +1,37 @@
+{
+  "_note": "Hand-written to mirror the documented Okta Management API response shapes. NOT recorded from a live org. Fake token and a synthetic domain.",
+  "_doc": {
+    "users": "https://developer.okta.com/docs/api/openapi/okta-management/management/tag/User/",
+    "groups": "https://developer.okta.com/docs/api/openapi/okta-management/management/tag/Group/",
+    "apps": "https://developer.okta.com/docs/api/openapi/okta-management/management/tag/ApplicationUsers/",
+    "factors": "https://developer.okta.com/docs/api/openapi/okta-management/management/tag/UserFactor/",
+    "paging": "https://developer.okta.com/docs/reference/core-okta-api/#pagination"
+  },
+  "users_page1": [
+    {"id": "u1", "status": "ACTIVE", "created": "2024-01-20T10:00:00.000Z", "activated": "2024-01-22T10:00:00.000Z",
+     "statusChanged": "2024-01-22T10:00:00.000Z", "lastLogin": "2026-11-10T09:30:00.000Z", "lastUpdated": "2026-11-10T09:30:00.000Z",
+     "profile": {"login": "ada.okafor@example.test", "email": "Ada.Okafor@example.test", "employeeNumber": "E-100", "department": "Finance"}}
+  ],
+  "users_page2": [
+    {"id": "u2", "status": "PASSWORD_EXPIRED", "statusChanged": "2026-10-01T10:00:00.000Z", "lastLogin": null,
+     "profile": {"login": "ben.ito@example.test", "email": null, "employeeNumber": null, "department": null}}
+  ],
+  "users_deprovisioned": [
+    {"id": "u3", "status": "DEPROVISIONED", "statusChanged": "2026-09-30T17:00:00.000Z", "lastLogin": "2026-09-29T08:00:00.000Z",
+     "profile": {"login": "cy.moreau@example.test", "email": "cy.moreau@example.test"}}
+  ],
+  "groups": [
+    {"id": "g0", "type": "BUILT_IN", "profile": {"name": "Everyone"}},
+    {"id": "g1", "type": "OKTA_GROUP", "profile": {"name": "Finance"}}
+  ],
+  "group_users": {"g1": [{"id": "u1", "status": "ACTIVE"}]},
+  "apps": [{"id": "a1", "label": "Ledger", "name": "ledger_app", "status": "ACTIVE"}],
+  "app_users": {"a1": [
+    {"id": "u1", "scope": "USER", "status": "ACTIVE", "created": "2024-02-06T09:00:00.000Z"},
+    {"id": "u9", "scope": "GROUP", "status": "ACTIVE", "created": "2025-01-01T09:00:00.000Z"}
+  ]},
+  "factors": {
+    "u1": [{"id": "f1", "factorType": "token:software:totp", "provider": "OKTA", "status": "ACTIVE"}, {"id": "f2", "factorType": "question", "provider": "OKTA", "status": "ACTIVE"}],
+    "u2": [{"id": "f3", "factorType": "question", "provider": "OKTA", "status": "ACTIVE"}]
+  }
+}
