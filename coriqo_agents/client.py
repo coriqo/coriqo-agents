@@ -26,9 +26,11 @@ class CoriqoAPIError(Exception):
     caller branch on specific failures (e.g. 409 = agent has no mandate
     version yet) without parsing the message text."""
 
-    def __init__(self, status_code: int, detail: str):
+    def __init__(self, status_code: int, detail: str, retry_after: str | None = None):
         self.status_code = status_code
         self.detail = detail
+        # The server's Retry-After header on a 429 or 503, as sent (seconds or an HTTP date); None otherwise.
+        self.retry_after = retry_after
         super().__init__(f"Coriqo API error {status_code}: {detail}")
 
 
@@ -39,6 +41,12 @@ class AgentSuspendedError(CoriqoAPIError):
     your agent from having already acted). A caller whose loop checks for
     this specifically can choose to actually halt; anyone only catching
     CoriqoAPIError still catches this too, since it's a subclass."""
+
+
+def _is_data_names(value: Any) -> bool:
+    """A list the server keeps as names: up to 50 strings of up to 64 characters. Anything else is hashed."""
+    return (isinstance(value, list) and len(value) <= 50
+            and all(isinstance(v, str) and 0 < len(v.strip()) <= 64 for v in value))
 
 
 def _hash_tool_calls(tool_calls: list[dict] | None) -> list[dict] | None:
@@ -70,6 +78,9 @@ def _hash_tool_calls(tool_calls: list[dict] | None) -> list[dict] | None:
                 flags = oi.clean_flags(value)
                 if flags:
                     entry["output_flags"] = flags
+                continue
+            if key == "data_names" and _is_data_names(value):
+                entry[key] = value          # names of data, never the data: the data scope check reads them
                 continue
             if isinstance(value, (str, int, float, bool)) or value is None:
                 entry[key] = value[:_SCALAR_MAX] if isinstance(value, str) else value
@@ -229,6 +240,11 @@ class CoriqoAgentClient:
         self.close()
 
     def _request(self, method: str, path: str, **kwargs: Any) -> Any:
+        from .session_context import inject  # late import: that module imports this one's error type lazily
+        # The current session (if any) rides on every call as hints; a header the caller set wins.
+        headers = inject({})
+        if headers:
+            kwargs["headers"] = {**headers, **(kwargs.get("headers") or {})}
         return self._parse_response(self._client.request(method, path, **kwargs))
 
     @staticmethod
@@ -242,7 +258,7 @@ class CoriqoAgentClient:
                     pass
             if resp.status_code == 423:
                 raise AgentSuspendedError(resp.status_code, detail)
-            raise CoriqoAPIError(resp.status_code, detail)
+            raise CoriqoAPIError(resp.status_code, detail, resp.headers.get("retry-after"))
         if not resp.content:
             return None
         try:
@@ -272,6 +288,10 @@ class CoriqoAgentClient:
     ) -> dict:
         """Registers the agent. Lands at 'in review' — this never
         pre-approves it, same as any model.
+
+        Needs a signed-in person with the approver role (`governance:approve`).
+        A service-account key cannot hold that role, so it gets a 403: register
+        the agent in the app and pass its id to record_trace().
 
         Pass `external_id` (your own stable id — a deployment name, a config
         key) to make this idempotent: calling it again with the same one
@@ -349,19 +369,35 @@ class CoriqoAgentClient:
             params["mandate_sha256"] = mandate_sha256
         return self._request("GET", f"/api/v1/agents/{agent_id}/deploy-check", params=params)
 
+    def upload_check_receipt(self, agent_id: str, result: dict, *,
+                             tool: str = "coriqo-agents mandate check") -> dict:
+        """Post an offline `mandate check` result as a "reported by tool" receipt on the agent (needs the
+        model:write role). Coriqo did not observe the check, and the receipt says so."""
+        return self._request("POST", f"/api/v1/discovery/agents/{agent_id}/check-receipts",
+                             json={"tool": tool, "result": result})
+
     def export_mandate(self, agent_id: str) -> dict:
         """The mandate in force as a coriqo.mandate.yaml v1 document (GET
         .../mandate/export): {"document", "sha256", "yaml", "filename"}."""
         return self._request("GET", f"/api/v1/agents/{agent_id}/mandate/export")
 
     def import_mandate(self, agent_id: str, content: str, *, reason: str | None = None,
-                       dry_run: bool = False) -> dict:
+                       dry_run: bool = False, lock: str | None = None) -> dict:
         """Propose a mandate change from a coriqo.mandate.yaml file's text. It
         waits for a named approver in Coriqo, like any amendment. dry_run
-        reports what would change and writes nothing."""
-        return self._request("POST", f"/api/v1/agents/{agent_id}/mandate/import", json={
-            "content": content, "reason": reason, "dry_run": dry_run,
-        })
+        reports what would change and writes nothing. `lock` is the text of
+        the coriqo.mandate.lock.json that goes with a file carrying tool pins;
+        Coriqo stores only the tool texts that hash to their pins. A service
+        account needs the `mandate:propose` role (it approves nothing)."""
+        body: dict[str, Any] = {"content": content, "reason": reason, "dry_run": dry_run}
+        if lock is not None:
+            body["lock"] = lock
+        return self._request("POST", f"/api/v1/agents/{agent_id}/mandate/import", json=body)
+
+    def find_agents(self, search: str, *, limit: int = 50) -> list[dict]:
+        """Agents whose name, system or mandate matches `search` (needs model:read)."""
+        page = self._request("GET", "/api/v1/agents", params={"search": search, "limit": limit})
+        return list((page or {}).get("items") or []) if isinstance(page, dict) else list(page or [])
 
     def observed_tools(self, agent_id: str, *, limit: int = 2000) -> dict:
         """Which tools this agent's decisions actually used, and which of them
@@ -371,6 +407,45 @@ class CoriqoAgentClient:
         return self._request(
             "GET", f"/api/v1/agents/{agent_id}/mandate/observed-tools", params={"limit": limit},
         )
+
+    # --- sessions (one stable id for what an agent did, across tools and child agents) ---------
+
+    def create_session(self, *, agent_id: str | None = None, name: str | None = None,
+                       parent_session_id: str | None = None, workflow_id: str | None = None,
+                       trace_id: str | None = None, kind: str = "agent", capture_source: str = "sdk",
+                       attributes: dict | None = None) -> dict:
+        """Opens a session (POST /api/v1/sessions). A child names `parent_session_id`; it inherits the parent's
+        workflow and trace unless you name them. The server sets how sure Coriqo is of who started it, from the
+        credential you sign in with: nothing you send here can raise it. Most callers use
+        `coriqo_agents.session_context.start_session` instead, which also keeps the current session."""
+        body = {"kind": kind, "name": name, "agent_id": agent_id, "parent_session_id": parent_session_id,
+                "workflow_id": workflow_id, "trace_id": trace_id, "capture_source": capture_source,
+                "attributes": attributes}
+        return self._request("POST", "/api/v1/sessions", json={k: v for k, v in body.items() if v is not None})
+
+    def append_session_event(self, session_id: str, *, event_type: str, idempotency_key: str,
+                             sequence_number: int | None = None, occurred_at: datetime | None = None,
+                             capture_method: str = "observed", actor_kind: str = "agent",
+                             causal_parent_event_id: str | None = None, summary: dict | None = None,
+                             payload: dict | None = None, child_session_id: str | None = None) -> dict:
+        """Records one event on a session (POST /api/v1/sessions/{id}/events). Repeating an `idempotency_key` returns
+        the first event. `X-Coriqo-Session-ID` is set to `session_id` so a current session of another id is never
+        sent along with it; a tool call is recorded as executed only when it was observed executing. Inside
+        `use_session` for this session, the current trace id and span id are also written at the top level of the
+        summary (`trace_id`, `span_id`) so a reader can place the event in the trace; values you send are kept."""
+        from .session_context import current_session  # late import, as in _request
+        cur = current_session()
+        if cur is not None and cur.session_id == session_id and cur.trace_id and cur.span_id:
+            summary = {"trace_id": cur.trace_id, "span_id": cur.span_id, **(summary or {})}
+        body: dict[str, Any] = {"event_type": event_type, "idempotency_key": idempotency_key,
+                                "capture_method": capture_method, "actor_kind": actor_kind,
+                                "sequence_number": sequence_number, "causal_parent_event_id": causal_parent_event_id,
+                                "summary": summary, "payload": payload, "child_session_id": child_session_id}
+        if occurred_at is not None:
+            body["occurred_at"] = _iso_occurred_at(occurred_at)
+        return self._request("POST", f"/api/v1/sessions/{session_id}/events",
+                             json={k: v for k, v in body.items() if v is not None},
+                             headers={"X-Coriqo-Session-ID": session_id})
 
     # --- trajectories (multi-step runs, including sub-agent runs) -------------
 

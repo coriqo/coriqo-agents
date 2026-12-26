@@ -103,10 +103,18 @@ def login(client: httpx.Client, username: str, password: str) -> dict:
     if "access_token" not in body:
         raise httpx.HTTPError(
             f"{username!r} needs a second sign-in step (MFA), which this script cannot do. "
-            "Use an account without MFA: set CORIQO_ADMIN_USERNAME=e2e.admin and "
-            "CORIQO_ADMIN_PASSWORD=e2e-admin-123 (added by `make seed`)."
+            "Use an account without MFA: set CORIQO_ADMIN_USERNAME=m.santos and "
+            "CORIQO_ADMIN_PASSWORD=password123 (added by `make seed`)."
         )
-    return {"Authorization": f"Bearer {body['access_token']}"}
+    auth = {"Authorization": f"Bearer {body['access_token']}"}
+    # An account that must set up MFA still gets a token, but every route outside setup answers 403 with the reason.
+    probe = client.get("/api/v1/agents", headers=auth, params={"limit": 1})
+    if probe.status_code == 403 and "multi-factor" in probe.text:
+        raise httpx.HTTPError(
+            f"{username!r} must set up MFA before it can do anything else. Use a non-admin account: "
+            "CORIQO_ADMIN_USERNAME=m.santos and CORIQO_ADMIN_PASSWORD=password123 (added by `make seed`)."
+        )
+    return auth
 
 
 def _kv(key: str, **value: object) -> dict:

@@ -20,7 +20,8 @@ When the run ends, `send()` turns the tree into linked Coriqo runs:
   comma-separated, or "not stated") and `delegation` (how Coriqo linked it).
   The server keeps these as recorded: they are plain strings, never payloads.
   The server has no column for the granted scope, so it lives on that tool
-  call rather than on the run;
+  call rather than on the run. Inside `session_context.use_session(...)` the
+  hand-off also carries `child_session`, the delegated agent's own session id;
 - each step records one decision on its run, then the runs are closed,
   children first. A step that failed closes its run as failed.
 
@@ -45,6 +46,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .buffer import buffer_trace
+from . import session_context as sc
 from .client import AgentSuspendedError, CoriqoAgentClient, CoriqoAPIError
 
 log = logging.getLogger("coriqo_agents.delegation")
@@ -58,7 +60,7 @@ class Step:
 
     __slots__ = ("name", "agent_id", "parent", "scope", "started", "occurred_at", "ended",
                  "tool_calls", "pending", "provider", "model", "tokens", "output", "error",
-                 "children", "edges", "trajectory_id")
+                 "children", "edges", "trajectory_id", "session")
 
     def __init__(self, name: str, agent_id: str, parent: Step | None = None,
                  scope: list[str] | None = None) -> None:
@@ -79,6 +81,7 @@ class Step:
         self.children: list[Step] = []
         self.edges: list[dict] = []  # every handoff tool call that handed this step work
         self.trajectory_id: str | None = None
+        self.session: sc.SessionContext | None = None  # set by assign_sessions when a session is current
 
     def add_call(self, tool: str, args: Any = None, result: Any = None, **extra: Any) -> dict:
         call = {"step": len(self.tool_calls) + 1, "tool": tool, "args": args, "result": result, **extra}
@@ -151,6 +154,37 @@ class RunTree:
         return out
 
 
+def assign_sessions(client: CoriqoAgentClient, steps: list[Step]) -> None:
+    """Inside `session_context.use_session(...)`: the root step runs in the current session, a step of a different
+    Coriqo agent gets its own child session (parent id attached, same trace), and a step of the same agent shares its
+    parent's. The hand-off tool call records `child_session`. Never raises for an outage; after the first one no
+    further session is registered (one failed call, not one per step). A refusal from Coriqo is logged and the step
+    stays in its parent's session."""
+    current = sc.current_session()
+    if current is None or not steps:
+        return
+    register: Any = client
+    steps[0].session = current
+    for step in steps[1:]:
+        parent = step.parent.session if step.parent is not None and step.parent.session else current
+        if step.parent is not None and step.parent.agent_id == step.agent_id:
+            step.session = parent
+            continue
+        try:
+            made = sc.child_session(register, agent_id=step.agent_id, name=step.name, parent=parent)
+        except CoriqoAPIError as exc:
+            log.warning("Coriqo did not open a session for %s (%s); its work stays in the delegating session.",
+                        step.agent_id, exc.detail)
+            step.session = parent
+            continue
+        if register is not None and not made.registered:
+            register = None
+        step.session = made
+        if made.session_id:
+            for edge in step.edges:
+                edge["child_session"] = made.session_id
+
+
 def _payload(tree: RunTree, step: Step, now: float, subject_type: str | None) -> dict:
     ended = step.ended if step.ended is not None else now
     return {
@@ -215,6 +249,7 @@ def send(client: CoriqoAgentClient, tree: RunTree, *, subject_type: str | None =
     run is suspended."""
     now = time.monotonic()
     steps = tree.steps()
+    assign_sessions(client, steps)
     suspended: AgentSuspendedError | None = None
     skipped: set[int] = set()  # steps whose own agent is suspended: Coriqo will not take their decisions
 

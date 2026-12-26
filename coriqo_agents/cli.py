@@ -148,6 +148,9 @@ def _mandate_check(args: list[str]) -> int:
                         "file; no Coriqo account, URL or key. Starts each server (runs its code).")
     p.add_argument("--live-tools", action="store_true",
                    help="also run the offline tool-pin check first (exit 1 on drift, 2 if a server cannot be asked)")
+    p.add_argument("--upload", action="store_true",
+                   help="with --offline: also post the result to Coriqo as a receipt on --agent-id (needs "
+                        "--base-url, --api-key, --tenant). Without --upload the check stays account-free.")
     p.add_argument("--launcher", help="with --offline or --live-tools: how to start the servers "
                                       "(default coriqo.mcp-servers.yaml next to the mandate file)")
     p.add_argument("--policy", help="with --offline: JSON or YAML of per-class actions (fail, flag, ignore)")
@@ -167,10 +170,29 @@ def _mandate_check(args: list[str]) -> int:
         # --help, but the offline check does not need it. Same message and exit code.
         p.error("the following arguments are required: --agent-id")
 
+    if ns.upload and not ns.offline:
+        p.error("--upload goes with --offline")
     if ns.offline:
-        from .toolpins import run_check
+        from .client import CoriqoAgentClient
+        from .toolpins import report_payload, run_check
+        on_report = None
+        if ns.upload:
+            if not ns.agent_id:
+                p.error("--upload needs --agent-id")
+            if not (ns.base_url and ns.api_key and ns.tenant):
+                print("--upload needs --base-url, --api-key, --tenant (or CORIQO_BASE_URL, CORIQO_API_KEY, "
+                      "CORIQO_TENANT_SLUG). Run without --upload to check with no account.", file=sys.stderr)
+                return 2
+
+            def on_report(rep):
+                try:
+                    with CoriqoAgentClient(ns.base_url, ns.api_key, ns.tenant) as c:
+                        c.upload_check_receipt(ns.agent_id, report_payload(rep))
+                    print("uploaded: the result is recorded in Coriqo as reported by this tool")
+                except Exception as exc:  # the check's own result still decides the exit code
+                    print(f"not uploaded: {exc}", file=sys.stderr)
         return run_check(mandate_file=ns.mandate_file, launcher_file=ns.launcher, policy_file=ns.policy,
-                         fmt=ns.format)
+                         fmt=ns.format, on_report=on_report)
 
     if not (ns.base_url and ns.api_key and ns.tenant):
         print("need --base-url, --api-key, --tenant (or CORIQO_BASE_URL, "
@@ -234,21 +256,26 @@ def _mandate_check(args: list[str]) -> int:
 
 _MANDATE_USAGE = (
     "       coriqo-agents mandate check --agent-id ID [--mandate-file PATH] [--live-tools]\n"
+    "       coriqo-agents mandate check --offline --upload --agent-id ID  (also post the result to Coriqo)\n"
     "       coriqo-agents mandate check --offline [--mandate-file PATH] [--launcher PATH] [--policy PATH] "
     "[--format text|github]\n"
     "       coriqo-agents mandate lock [--server NAME [-- COMMAND...]] [--init] [--accept TOOL] [--verify]\n"
     "       coriqo-agents mandate diff [--server NAME] [--format text|github]\n"
+    "       coriqo-agents mandate push --agent ID|NAME [--mandate-file PATH] [--lock PATH] [--apply --reason TEXT]\n"
 )
 
 _USAGE = (
     "usage: coriqo-agents runner <run|ci|native|listen|serve|watch|verify|bench|conformance> [options]\n"
     "       coriqo-agents receipt verify <event_hash> | --file bundle.json\n"
     + _MANDATE_USAGE +
+    "       coriqo-agents registry check [--register PATH] [--public-key PEM] [PATH...]\n"
     "       coriqo-agents prompts push [--glob PATTERN] [--dry-run]\n"
     "       coriqo-agents --version\n"
     "\n"
     "Each command takes --help. Exit codes are part of the stable interface:\n"
     "mandate check 0 allowed, 1 blocked, 2 could not ask.\n"
+    "registry check 0 every tool found is approved, 1 one is not approved, expired, revoked or changed, 2 could not check.\n"
+    "mandate push 0 dry run ok, nothing to push, staged or already pending; 1 refused; 2 could not ask.\n"
     "mandate lock/diff/check --offline 0 no drift, 1 drift, 2 could not ask. They start the servers named in\n"
     "the launcher file, which runs those servers' code."
 )
@@ -270,6 +297,12 @@ def main(argv: list[str] | None = None) -> int:
     if raw_argv[:2] == ["mandate", "diff"]:
         from .toolpins import diff_main
         return diff_main(raw_argv[2:])
+    if raw_argv[:2] == ["mandate", "push"]:
+        from .mandate_push import main as mandate_push
+        return mandate_push(raw_argv[2:])
+    if raw_argv[:2] == ["registry", "check"]:
+        from .registry_check import main as registry_check
+        return registry_check(raw_argv[2:])
     if raw_argv[:2] == ["prompts", "push"]:
         from .prompts_push import main as prompts_push
         return prompts_push(raw_argv[2:])
@@ -281,6 +314,7 @@ def main(argv: list[str] | None = None) -> int:
             "usage: coriqo-agents runner <run|ci|native|listen|serve|watch|verify|bench|conformance> [options]\n"
             "       coriqo-agents receipt verify <event_hash> | --file bundle.json\n"
             + _MANDATE_USAGE +
+            "       coriqo-agents registry check [--register PATH] [--public-key PEM] [PATH...]\n"
             "       coriqo-agents prompts push [--glob PATTERN] [--dry-run]\n"
             "       coriqo-agents --version",
             file=sys.stderr,

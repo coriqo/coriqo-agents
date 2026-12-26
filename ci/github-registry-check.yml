@@ -1,0 +1,76 @@
+# An AI tool nobody approved must not reach the main branch. Runs
+# `coriqo-agents registry check`, which reads the signed register file exported from
+# Coriqo, checks its hash and signature offline, and fails when an MCP server or skill in
+# this repository (mcp.json, .mcp.json, SKILL.md, coriqo.mandate.lock.json) is not
+# approved, has an approval that ended, is revoked, or (a skill) changed since approval.
+# It needs no Coriqo account, no network call to Coriqo and no secret. It starts no
+# server and runs no code from the pull request.
+#
+# Set up once:
+#   1. In Coriqo, open Tool register and download the offline file (or call
+#      GET /api/v1/tool-register/export-offline) and commit it as
+#      coriqo.tool-register.json. Re-export it whenever you approve or revoke a tool;
+#      the check refuses a file older than max-age-days (30 by default).
+#   2. Save the workspace's public key, from GET /api/v1/public-keys (or the workspace's
+#      own key record), in this repository as coriqo.register-key.pem. Pin it: a file
+#      signed by any other key fails. Put both files under CODEOWNERS.
+#
+# Exit codes: 0 all approved, 1 a tool is not approved / expired / revoked / changed,
+# 2 the file could not be trusted (edited, unsigned, wrong key, too old, missing).
+name: coriqo-registry-check
+
+on:
+  workflow_call:
+    inputs:
+      register-file:
+        description: Path to the signed register file exported from Coriqo.
+        required: false
+        type: string
+        default: coriqo.tool-register.json
+      public-key-file:
+        description: Path to the PEM public key you pinned.
+        required: false
+        type: string
+        default: coriqo.register-key.pem
+      workspace:
+        description: Your Coriqo workspace id (the "workspace" value in the register file). The file must be signed for it.
+        required: true
+        type: string
+      max-age-days:
+        description: Refuse a register file exported longer ago than this (0 turns it off).
+        required: false
+        type: string
+        default: "30"
+      package-spec:
+        description: What pip installs. Keep a minimum version so a different major release does not change the check.
+        required: false
+        type: string
+        default: "coriqo-agents>=1.2.0"
+
+permissions:
+  contents: read
+
+jobs:
+  coriqo-registry-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install coriqo-agents
+        env:
+          PACKAGE_SPEC: ${{ inputs.package-spec }}
+        run: pip install "$PACKAGE_SPEC"
+
+      - name: Check every tool is approved in the register
+        # Inputs reach the shell through env:, never inline in run:.
+        env:
+          REGISTER_FILE: ${{ inputs.register-file }}
+          KEY_FILE: ${{ inputs.public-key-file }}
+          WORKSPACE: ${{ inputs.workspace }}
+          MAX_AGE: ${{ inputs.max-age-days }}
+        run: |
+          coriqo-agents registry check "--register=$REGISTER_FILE" "--public-key=$KEY_FILE" \
+            "--workspace=$WORKSPACE" \
+            "--max-age-days=$MAX_AGE" --format=github

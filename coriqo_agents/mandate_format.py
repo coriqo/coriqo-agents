@@ -1,4 +1,4 @@
-"""Reference reader for the Coriqo mandate file, `coriqo.mandate.yaml` v1 (revision 1.3).
+"""Reference reader for the Coriqo mandate file, `coriqo.mandate.yaml` v1 (revision 1.5).
 
 MANDATE_SPEC.md is the format. This module is its reference implementation:
 what a document must look like, the defaults a reader applies, and the
@@ -21,12 +21,13 @@ import hashlib
 import json
 import re
 import sys
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 SPEC_NAME = "coriqo.mandate"
 SPEC_MAJOR = 1
-SPEC_MINOR = 4  # the newest v1 revision this reader knows
+SPEC_MINOR = 5  # the newest v1 revision this reader knows
 SPEC_ID = f"{SPEC_NAME}/v{SPEC_MAJOR}"
 MAX_FILE_BYTES = 256 * 1024
 
@@ -57,6 +58,13 @@ MAX_VENUES, MAX_VENUE_CHARS = 50, 64
 # v1.4: tool pins. A hash of each approved MCP tool's definition, so a change after approval is seen.
 MAX_PIN_SERVERS = 50
 _HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+# v1.5: the data an agent is approved to use, and the day its limits start.
+# Data names are tenant-defined, like venue ids.
+DATA_SCOPE_KEYS = ("permitted", "restricted")
+MAX_DATA_NAMES, MAX_DATA_NAME_CHARS = 50, 64
+# A time with its offset, to the second at most: nothing that needs a guess about the zone.
+_TIME_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?"
+                      r"(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$")
 _PIN_TOOL_KEYS = ("definition_sha256", "annotations_sha256")
 
 # What a reader that enforces from the file alone applies to a field the file
@@ -82,6 +90,7 @@ _TOP_KEYS = (
     "max_transaction_usd_per_day", "max_transaction_usd",  # v1.2
     "asset_scope",  # v1.3
     "tool_pins",  # v1.4
+    "data_scope", "valid_from",  # v1.5
 )
 _AGENT_KEYS = ("name", "id", "external_id")
 
@@ -269,6 +278,44 @@ def _check_asset_scope(scope: Any, newer: bool, errors: list[str], warnings: lis
     _unknown(scope, ASSET_SCOPE_KEYS, "asset_scope", newer, errors, warnings)
 
 
+def parse_time(value: Any) -> datetime | None:
+    """A v1.5 time (`valid_from`) as an aware UTC datetime, or None when it is not one."""
+    if not isinstance(value, str) or not _TIME_RE.match(value):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        return None
+
+
+def _check_data_scope(scope: Any, newer: bool, errors: list[str], warnings: list[str]) -> None:
+    if not isinstance(scope, dict):
+        errors.append("data_scope: must be a mapping with permitted and/or restricted")
+        return
+    names: dict[str, set[str]] = {}
+    for key in DATA_SCOPE_KEYS:
+        values = scope.get(key)
+        if values is None:
+            continue
+        if not isinstance(values, list):
+            errors.append(f"data_scope.{key}: must be a list of data names")
+            continue
+        if len(values) > MAX_DATA_NAMES:
+            errors.append(f"data_scope.{key}: at most {MAX_DATA_NAMES} data names")
+        seen = names.setdefault(key, set())
+        for i, v in enumerate(values):
+            if not isinstance(v, str) or not v.strip() or len(v.strip()) > MAX_DATA_NAME_CHARS:
+                errors.append(f"data_scope.{key}[{i}]: must be a data name of 1 to {MAX_DATA_NAME_CHARS} characters")
+            elif v.strip() in seen:
+                errors.append(f"data_scope.{key}[{i}]: repeats the data name {v.strip()}")
+            else:
+                seen.add(v.strip())
+    both = sorted(names.get("permitted", set()) & names.get("restricted", set()))
+    if both:
+        errors.append(f"data_scope: listed as both permitted and restricted: {', '.join(both)}")
+    _unknown(scope, DATA_SCOPE_KEYS, "data_scope", newer, errors, warnings)
+
+
 def check(doc: Any) -> tuple[list[str], list[str]]:
     """(errors, warnings). No errors means a valid v1 document."""
     errors: list[str] = []
@@ -334,6 +381,11 @@ def check(doc: Any) -> tuple[list[str], list[str]]:
 
     if doc.get("asset_scope") is not None:
         _check_asset_scope(doc["asset_scope"], newer, errors, warnings)
+
+    if doc.get("data_scope") is not None:
+        _check_data_scope(doc["data_scope"], newer, errors, warnings)
+    if doc.get("valid_from") is not None and parse_time(doc["valid_from"]) is None:
+        errors.append('valid_from: a time with its offset, such as "2027-01-01T00:00:00Z" (write it in quotes)')
 
     tools = doc.get("tools")
     if "tools" in doc:
@@ -417,6 +469,18 @@ def _asset_scope(v: Any) -> dict | None:
     return out or None
 
 
+def _data_scope(v: Any) -> dict | None:
+    """The v1.5 block in its hashed form, on the same rules as asset_scope."""
+    if not isinstance(v, dict):
+        return None
+    out: dict = {}
+    for key in DATA_SCOPE_KEYS:
+        names = sorted({x.strip() for x in v.get(key) or [] if isinstance(x, str) and x.strip()})
+        if names:
+            out[key] = names
+    return out or None
+
+
 def _tool_pins(v: Any) -> dict | None:
     """The v1.4 block in its hashed form: servers and tools sorted, a server
     with no tools left out, an absent annotations_sha256 left out, None when
@@ -494,6 +558,12 @@ def normalise(doc: dict) -> dict:
     pins = _tool_pins(doc.get("tool_pins"))
     if pins is not None:
         out["tool_pins"] = pins
+    data = _data_scope(doc.get("data_scope"))
+    if data is not None:
+        out["data_scope"] = data
+    start = parse_time(doc.get("valid_from"))
+    if start is not None:
+        out["valid_from"] = start.isoformat().replace("+00:00", "Z")
     return out
 
 
@@ -525,7 +595,7 @@ def changes(before: dict, after: dict) -> list[dict]:
         for key, value in normalise(doc).items():
             if key in ("spec", "agent", "tool_pins"):
                 continue
-            if isinstance(value, dict) and key != "asset_scope":
+            if isinstance(value, dict) and key not in ("asset_scope", "data_scope"):
                 out.update({f"{key}.{sub}": v for sub, v in value.items()})
             else:
                 out[key] = value

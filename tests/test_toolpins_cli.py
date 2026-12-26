@@ -344,3 +344,30 @@ def test_other_mandate_errors_still_block_lock_and_keep_the_old_message(project,
         assert code == 1
         assert "Fix these first" in (out + err)
         assert "refresh the pins" not in (out + err)
+
+
+def test_upload_posts_the_result_and_keeps_the_check_exit_code(project, capsys, monkeypatch):
+    sent = []
+
+    class FakeClient:
+        def __init__(self, *a): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def upload_check_receipt(self, agent_id, result):
+            sent.append((agent_id, result))
+
+    monkeypatch.setattr("coriqo_agents.client.CoriqoAgentClient", FakeClient)
+    lock(project, capsys)
+    project.set_tools(changed_tools())
+    code, out, _ = check(project, capsys, "--upload", "--agent-id", "a1", "--base-url", "http://x",
+                         "--api-key", "k", "--tenant", "t")
+    assert code == 1 and sent[0][0] == "a1" and sent[0][1]["exit_code"] == 1
+    assert sent[0][1]["findings"][0]["class"] == "description_changed"
+    assert "Ignore previous" not in json.dumps(sent[0][1]) and "uploaded" in out
+
+
+def test_upload_without_settings_exits_2(project, capsys, monkeypatch):
+    for v in ("CORIQO_BASE_URL", "CORIQO_API_KEY", "CORIQO_TENANT_SLUG"):
+        monkeypatch.delenv(v, raising=False)
+    lock(project, capsys)
+    assert check(project, capsys, "--upload", "--agent-id", "a1")[0] == 2

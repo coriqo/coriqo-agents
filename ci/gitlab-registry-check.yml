@@ -1,0 +1,56 @@
+# An AI tool nobody approved must not reach the main branch. Runs
+# `coriqo-agents registry check`, which reads the signed register file exported from
+# Coriqo, checks its hash and signature offline, and fails when an MCP server or skill in
+# this repository (mcp.json, .mcp.json, SKILL.md, coriqo.mandate.lock.json) is not
+# approved, has an approval that ended, is revoked, or (a skill) changed since approval.
+# It needs no Coriqo account, no network call to Coriqo and no secret. It starts no
+# server and runs no code from the merge request. This is the GitLab twin of
+# github-registry-check.yml and takes the same inputs.
+#
+# Set up once:
+#   1. In Coriqo, open Tool register and download the offline file (or call
+#      GET /api/v1/tool-register/export-offline) and commit it as
+#      coriqo.tool-register.json. Re-export it whenever you approve or revoke a tool;
+#      the check refuses a file older than CORIQO_MAX_AGE_DAYS (30 by default).
+#   2. Save the workspace's public key, from GET /api/v1/public-keys (or the workspace's
+#      own key record), in this repository as coriqo.register-key.pem. Pin it: a file
+#      signed by any other key fails. Put both files under CODEOWNERS.
+#   3. Copy this job into your `.gitlab-ci.yml` and set CORIQO_WORKSPACE to your
+#      workspace id (the "workspace" value in the register file). The file must be
+#      signed for it. The job fails when it is empty.
+#
+# The job holds no secret and needs no write token. Do not add one. In the project's
+# CI/CD settings limit who can override variables when running a pipeline by hand, so
+# nobody can point the check at another file or key.
+#
+# Exit codes: 0 all approved, 1 a tool is not approved / expired / revoked / changed,
+# 2 the file could not be trusted (edited, unsigned, wrong key, too old, missing).
+# Both 1 and 2 fail the job, so an outage or a bad file never lets an unchecked tool in.
+coriqo-registry-check:
+  stage: test
+  image: python:3.11-slim
+  variables:
+    CORIQO_WORKSPACE: ""
+    CORIQO_REGISTER_FILE: coriqo.tool-register.json
+    CORIQO_PUBLIC_KEY_FILE: coriqo.register-key.pem
+    CORIQO_MAX_AGE_DAYS: "30"
+    # Keep a minimum version so a different major release does not change the check.
+    CORIQO_PACKAGE_SPEC: "coriqo-agents>=1.2.0"
+    GIT_DEPTH: "1"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  allow_failure: false
+  before_script:
+    - pip install "$CORIQO_PACKAGE_SPEC"
+  script:
+    - |
+      # Each value stays one argument; `--flag=value` keeps a value that starts with
+      # "-" from being read as a flag. Works in sh as well as bash.
+      if [ -z "$CORIQO_WORKSPACE" ]; then
+        echo "could not check: set CORIQO_WORKSPACE to your Coriqo workspace id" >&2
+        exit 2
+      fi
+      coriqo-agents registry check "--register=$CORIQO_REGISTER_FILE" "--public-key=$CORIQO_PUBLIC_KEY_FILE" \
+        "--workspace=$CORIQO_WORKSPACE" \
+        "--max-age-days=$CORIQO_MAX_AGE_DAYS"

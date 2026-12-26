@@ -1,0 +1,68 @@
+{
+ "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+ "span_id": "00f067aa0ba902b7",
+ "traceparent_valid": [
+  {
+   "value": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+   "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+   "span_id": "00f067aa0ba902b7",
+   "sampled": true
+  },
+  {
+   "value": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00",
+   "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+   "span_id": "00f067aa0ba902b7",
+   "sampled": false
+  },
+  {
+   "value": "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-extra",
+   "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+   "span_id": "00f067aa0ba902b7",
+   "sampled": true
+  },
+  {
+   "value": "cc-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-ff-x",
+   "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+   "span_id": "00f067aa0ba902b7",
+   "sampled": true
+  }
+ ],
+ "traceparent_invalid": [
+  null,
+  "",
+  "garbage",
+  "00-4BF92F3577B34DA6A3CE929D0E0E4736-00F067AA0BA902B7-01",
+  "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01-x",
+  "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-0",
+  "ff-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+  "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+  "00-4bf92f3577b34da6a3ce929d0e0e4736-0000000000000000-01",
+  "00-4bf92f3577b34da6a3ce929d0e0e473-00f067aa0ba902b7-01",
+  "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-0g",
+  "00_4bf92f3577b34da6a3ce929d0e0e4736_00f067aa0ba902b7_01",
+  "01-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01x"
+ ],
+ "ids": {
+  "valid_session": [
+   "cor_session_0192f2c0-1111-7222-8333-444455556666",
+   "s1",
+   "a.b:c-d_e"
+  ],
+  "invalid_session": [
+   "has space",
+   "",
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "-lead",
+   "a/b"
+  ],
+  "valid_workflow": [
+   "wf-1",
+   "wf:loan/review@v2"
+  ],
+  "invalid_workflow": [
+   "bad workflow!",
+   "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+   "/lead"
+  ]
+ }
+}

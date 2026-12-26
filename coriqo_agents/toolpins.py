@@ -1115,8 +1115,9 @@ def render(rep: Report, fmt: str) -> str:
 
 def run_check(*, mandate_file: str | None, launcher_file: str | None, policy_file: str | None = None,
               fmt: str = "text", servers: list[str] | None = None, require_pinned: bool = False,
-              out: Callable[[str], None] = print) -> int:
-    """`mandate check --offline` and `mandate diff`. Exit 0, 1 or 2."""
+              out: Callable[[str], None] = print, on_report: Callable[[Report], None] | None = None) -> int:
+    """`mandate check --offline` and `mandate diff`. Exit 0, 1 or 2. `on_report` gets the finished report
+    (the --upload path); the exit code is the check's own whatever it does."""
     kpath = DEFAULT_LOCK
     try:
         mpath, lpath, kpath = resolve_paths(mandate_file, launcher_file)
@@ -1132,6 +1133,8 @@ def run_check(*, mandate_file: str | None, launcher_file: str | None, policy_fil
         rep = compute_report(mandate.doc, launcher, lock, live, policy)
         rep.notes = [f"{lpath}: {w}" for w in warnings] + rep.notes
         out(render(rep, fmt))
+        if on_report is not None:
+            on_report(rep)
         return rep.exit_code
     except ProbeError as exc:
         print(f"could not ask: {exc}", file=sys.stderr)
@@ -1143,6 +1146,13 @@ def run_check(*, mandate_file: str | None, launcher_file: str | None, policy_fil
         print(f"could not check: unexpected problem ({_safe(type(exc).__name__)}). The lock file {kpath} may be "
               "damaged: run `coriqo-agents mandate lock --verify`.", file=sys.stderr)
         return 2
+
+
+def report_payload(rep: Report) -> dict:
+    """What --upload sends: exit code, servers and each finding's class, label and tool. No tool text."""
+    return {"exit_code": rep.exit_code, "servers": dict(rep.servers),
+            "findings": [{"class": f.cls, "label": CLASS_LABELS.get(f.cls, f.cls), "server": f.server,
+                          "tool": f.tool, "action": f.action} for f in rep.findings]}
 
 
 def verify_lock(mandate_path: str, launcher_path: str, lock_path: str) -> list[str]:

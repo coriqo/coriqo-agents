@@ -1,6 +1,6 @@
 [project]
 name = "coriqo-agents"
-version = "1.1.0"
+version = "1.2.0"
 description = "Record AI agent decisions on Coriqo's tamper-evident record, check mandates in CI, and run assurance tests on your own machines"
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.10"
@@ -46,6 +46,9 @@ mandate = ["pyyaml>=6"]
 # every agent regardless of whether it ever runs assurance protocols) should
 # stay exactly as thin as it is today.
 runner = ["cryptography>=41"]
+# The Active Directory group read of the connector runner (coriqo_agents.connector_runner.ldap_read). Its own extra, never a
+# base or `runner` dependency: only a runner that reads Active Directory needs an LDAP client.
+ldap = ["ldap3>=2.9"]
 # Offline receipt verification (coriqo_agents.receipts). rfc3161ng is only
 # needed to read a TSA token; without it that check reports not_checked.
 receipts = ["cryptography>=41", "rfc3161ng>=2.1"]
