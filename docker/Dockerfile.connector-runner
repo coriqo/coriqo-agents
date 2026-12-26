@@ -1,0 +1,28 @@
+# The Coriqo connector runner: polls Coriqo for connector jobs and runs pinned source images on this machine.
+#
+#   docker build -f docker/Dockerfile.connector-runner -t coriqo-connector-runner:local .   (from sdk/coriqo-agents)
+#   docker run -d --restart unless-stopped \
+#     -v /var/run/docker.sock:/var/run/docker.sock \
+#     -v "$PWD/runner:/etc/coriqo:ro" -v coriqo-runner-state:/state \
+#     coriqo-connector-runner:local serve --settings /etc/coriqo/runner.json
+#
+# The runner starts each connector with `docker run`, so it needs the Docker socket, which is
+# root-equivalent on the host. Run it on a machine that is yours for this purpose, or give it a
+# socket proxy limited to run, pull and kill. The settings file, credentials files and device key
+# are mounted at run time, never baked in.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+
+COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
+WORKDIR /opt/coriqo-agents
+COPY pyproject.toml LICENSE NOTICE ./
+COPY coriqo_agents ./coriqo_agents
+# mandate brings PyYAML, for a YAML kubeconfig; ldap is the Active Directory read.
+RUN pip install ".[runner,mandate,ldap]" && rm -rf /opt/coriqo-agents/build
+RUN mkdir -p /state && chmod 0700 /state
+
+# Runs as root so it can use the Docker socket; connector containers themselves run read-only,
+# with no capabilities and no new privileges (see the driver).
+ENTRYPOINT ["python", "-m", "coriqo_agents.connector_runner"]
+CMD ["serve", "--settings", "/etc/coriqo/runner.json"]

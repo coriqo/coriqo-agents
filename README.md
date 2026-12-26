@@ -73,14 +73,10 @@ client = CoriqoAgentClient(
     tenant_slug="acme_bank",   # returned alongside the key at creation
 )
 
-agent = client.register_agent(
-    name="loan-underwriting-agent",
-    mandate="Approve or deny consumer loan applications under $50,000",
-    system="loan-origination",
-    risk_tier="high",
-    allowed_tools=["credit_bureau_lookup", "approve_loan", "deny_loan"],
-)
-agent_id = agent["agent_id"]
+# A person with the approver role registers the agent in Coriqo (Agents, Register agent).
+# The id is the last part of the agent's page address. A service-account key gets a 403
+# from register_agent: a named person has to answer for each agent.
+agent_id = "<your-agent-id>"
 
 # after your agent finishes a decision:
 client.record_trace(
@@ -481,6 +477,23 @@ come from `models_usage`; AutoGen's messages don't name the model, so no
 Verified on langgraph 1.2.16, crewai 1.15.28 and autogen-agentchat 0.7.5.
 `make test-sdk-frameworks` runs all three against the real frameworks.
 
+## Sessions: one id across tools and child agents
+
+```python
+from coriqo_agents import CoriqoAgentClient, start_session, child_session, use_session, inject, inject_meta, extract
+
+ctx = start_session(client, agent_id="agent-1", name="Loan review")
+with use_session(ctx):
+    headers = inject({})            # traceparent + X-Coriqo-Session-ID ... for an outgoing HTTP call
+    meta = inject_meta({})          # the same, for an MCP request's `_meta` (custom headers do not reach stdio servers)
+    sub = child_session(client, agent_id="agent-2")   # its own session id, parent attached, same trace
+# In the receiving service: use_session(extract(request.headers))
+```
+
+What arrives is a hint; Coriqo checks the workspace, your access and the session's agent, and sets the confidence of a
+record itself. The LangGraph, CrewAI and AutoGen handlers open a child session per delegated agent when they run inside
+`use_session`. If Coriqo is unreachable the trace id still propagates and one line goes to `coriqo_sessions_buffer.jsonl`.
+
 ## Webhook
 
 For an agent platform that can only "call a webhook" (Zapier, Make, n8n, an
@@ -554,6 +567,21 @@ injection.
 Same ones the integration guide documents: assurance checks scan the most
 recent 2,000 decisions per agent; trace listing returns up to 1,000 per
 call. This client doesn't paginate for you.
+
+## The connector runner (`coriqo_agents.connector_runner`)
+
+Experimental: its settings and Python interface may change in a minor release. It runs connector jobs on your own
+machine. It asks Coriqo for work, so it opens no inbound port, and credentials stay on the machine.
+
+```bash
+pip install "coriqo-agents[runner,mandate,ldap]"   # mandate: a YAML kubeconfig; ldap: Active Directory
+python -m coriqo_agents.connector_runner doctor --settings runner.json   # checks the settings, no network
+python -m coriqo_agents.connector_runner serve --settings runner.json
+```
+
+It runs pinned Airbyte source images, and reads Kubernetes role bindings, Active Directory or LDAP groups and HashiCorp
+Vault policies for the agents you choose. Those reads are read only, and never fetch a Kubernetes Secret or a Vault
+secret. `docker/Dockerfile.connector-runner` builds an image.
 
 ## The assurance runner (`coriqo_agents.runner`)
 
@@ -643,13 +671,13 @@ export CORIQO_BASE_URL=https://your-coriqo.example CORIQO_TENANT_SLUG=your_bank 
 coriqo-agents mandate check --agent-id <agent id> --mandate-file mandate.txt
 ```
 
-It checks that the agent is active, has a written mandate, has a mandate a named person approved, and, with `--mandate-file`, that the file in your repository is the mandate Coriqo holds. `--allow-unapproved` drops the approval requirement. A pending mandate change does not block.
+It checks that the agent is active, has a written mandate, has a mandate a named person approved, and, with `--mandate-file`, that the file in your repository is the mandate Coriqo holds. An organization admin can also turn on two checks on the agent's model (approved in the model inventory, validated within a set number of days) in Settings, Agent evaluations, Release check. They are off by default; when on, a failed check names the model and the reason, and a model that is not in the inventory fails. `--allow-unapproved` drops the approval requirement. A pending mandate change does not block.
 
 Exit codes: `0` allowed, `1` blocked (the output says why and links to the agent), `2` could not ask (missing settings, bad key, no network). A job that cannot ask fails too, so an outage never lets an unchecked agent ship.
 
 From code: `client.deploy_check(agent_id, mandate_sha256=..., require_approved=True)` returns `{"allowed": bool, "reasons": [...], "checks": [...]}`. `coriqo_agents.hashing.mandate_sha256(text)` hashes a mandate the same way Coriqo does: line endings and trailing whitespace are ignored, inner whitespace is not.
 
-Ready-made jobs: `ci/github-mandate-check.yml` and `ci/gitlab-mandate-check.yml`.
+Ready-made jobs: `ci/github-mandate-check.yml` and `ci/gitlab-mandate-check.yml`. For `registry check` (the signed tool register file, offline): `ci/github-registry-check.yml` and `ci/gitlab-registry-check.yml`.
 
 ### Pin the tools an agent may call
 
@@ -662,6 +690,17 @@ coriqo-agents mandate lock --accept stripe.refund --server payments-mcp         
 ```
 
 `coriqo.mcp-servers.yaml` says how to start each server (command, the environment variable names it may receive, a timeout); `coriqo.mandate.yaml` holds the pins; `coriqo.mandate.lock.json` holds the tool texts. Exit codes: `0` no change, `1` a tool changed, `2` could not ask. The check runs the server's code, so put the launcher file under `CODEOWNERS`. `ci/github-tool-pins.yml` is a ready pull request job. A pin accepted in a repository has no named approver until the mandate file is imported into Coriqo. The public page `docs/public/developers/tool-pinning.md` covers change classes, policy files and troubleshooting.
+
+### Send the pins to Coriqo for approval: `mandate push`
+
+```bash
+coriqo-agents mandate push --agent <agent id>                                   # dry run: lists what would change
+coriqo-agents mandate push --agent <agent id> --apply --reason "Add the payout tool"   # stage it for approval
+```
+
+`push` sends `coriqo.mandate.yaml` and `coriqo.mandate.lock.json` (next to it, or `--lock PATH`) as a pending change to the agent's approved limits. It is a dry run unless you pass `--apply`. Each pin change is named with the same classes as `mandate check --offline` (new tool, parameters widened, description changed, ...); tool texts are never printed. With `--apply` the change waits on the agent's page in Coriqo for a named person with the limits approver role. The key proposes and never approves, and the person who created the key cannot approve what it sent. Pushing the same file again while it waits stages nothing and says it is already pending.
+
+The service account needs the **Limits proposer (automation)** role (`mandate:propose`) and nothing else. `--agent` takes the id; an exact name also works if the key also has the read-only role. Exit codes: `0` dry run ok, nothing to push, staged or already pending; `1` Coriqo refused it (invalid file, another change waiting, missing role); `2` could not ask (settings, network, file, unknown agent). One request per run, 30 s timeout, at most 3 attempts on a connection error, 429, 502, 503 or 504, honouring `Retry-After`. From code: `client.import_mandate(agent_id, text, dry_run=True, lock=lock_text)`.
 
 ### The mandate file: `coriqo.mandate.yaml`
 

@@ -6,6 +6,68 @@ All notable changes to `coriqo-agents`. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-25
+
+If you verify receipts with this package, upgrade: see Security. Nothing was removed, and code written for 1.1
+runs unchanged.
+
+### Security
+- `verify_receipt` now checks that a timestamp's signature covers the timestamp's own content (RFC 5652
+  `messageDigest`). Version 1.1.0 and earlier accept a genuine timestamp signature whose hash was rewritten to match
+  another record, so a false time could pass for a real one. The check of the seal itself was not affected. If you
+  relied on a timestamp check made with an earlier version, run it again with this one.
+
+### Added
+- **Sessions.** `coriqo_agents.session_context` gives an agent's work one session id that travels with it.
+  - `start_session`, `child_session` (a delegated agent's own session, with its parent and the same trace) and
+    `use_session`, which sets the current session for a block of code.
+  - `inject` and `extract` carry it in HTTP headers (`traceparent`, `X-Coriqo-Session-ID`,
+    `X-Coriqo-Parent-Session-ID`, `X-Coriqo-Workflow-ID`); `inject_meta` and `extract_meta` carry it in an MCP
+    request's `_meta`.
+  - `CoriqoAgentClient.create_session` and `append_session_event`. Inside `use_session`, every client call carries the
+    current session as headers.
+  - The LangGraph, CrewAI and AutoGen handlers open a child session for each delegated agent and record
+    `child_session` on the hand-off.
+  - An outage never raises. The session comes back unregistered and one line goes to `coriqo_sessions_buffer.jsonl`
+    (`CORIQO_SESSION_BUFFER_PATH`).
+- **`coriqo-agents registry check`** fails a build when an MCP server or skill is not approved in your Coriqo tool
+  register.
+  - It reads the signed offline file (`GET /api/v1/tool-register/export-offline`) and checks its hash and signature
+    with no network. It looks at `mcp.json`, `SKILL.md` and the mandate lock file.
+  - Exit 1: a tool is not approved, expired or revoked, or a skill changed since approval. Exit 2: the file cannot be
+    trusted, or is older than `--max-age-days` (30 by default).
+  - `--workspace` is required, and a file signed for another workspace is refused. Pin the signing key with
+    `--public-key`.
+  - A server must be launched in one of a few exact shapes (`npx [-y] pkg`, `bunx pkg`, `pnpm dlx pkg`, `uvx pkg`, or a
+    url). Any other launcher or flag, and any entry with `env`, `cwd` or similar fields, counts as not approved.
+  - Ready CI jobs: `ci/github-registry-check.yml` and `ci/gitlab-registry-check.yml`.
+- **`coriqo-agents mandate push`** sends a mandate file and its lock file to Coriqo as a pending change that a named
+  person approves there.
+  - It is a dry run unless you pass `--apply --reason`. Tool texts and the key are never printed.
+  - Exit 0: dry run ok, nothing to push, staged or already pending. Exit 1: refused. Exit 2: could not ask.
+  - The service account needs the `mandate:propose` role. Retries are bounded and honor `Retry-After`.
+- **`coriqo-agents mandate check --offline --upload --agent-id ID`** also records the result in Coriqo, marked as
+  reported by the tool. It sends the kind of each finding, never tool text, and does not change the exit code. Without
+  `--upload` the check still needs no account. The client method is `upload_check_receipt`.
+- **Mandate format 1.5:** `data_scope` (permitted and restricted data names) and `valid_from` (start time). A document
+  that sets neither keeps its hash. A 1.1.0 reader warns and ignores both fields, so upgrade every pipeline that checks
+  the file before you use them.
+- A tool call's `data_names` list (up to 50 names of up to 64 characters) is sent as names instead of being hashed, so
+  Coriqo can check the data scope. Send names only, never the data.
+- `CoriqoAgentClient.import_mandate` takes `lock=` (the lock file's text), `find_agents(search)` looks agents up by
+  name, and `CoriqoAPIError` carries `retry_after`.
+- **Connector runner (experimental):** `python -m coriqo_agents.connector_runner serve|once|doctor` runs connector jobs
+  on your own machine. It asks Coriqo for work, so it opens no inbound port, and credentials stay on the machine. Its
+  settings and Python interface may change in a minor release.
+  - Runs pinned Airbyte source images and sends signed batches and a signed result.
+  - Reads what an agent's accounts may do, read only: Kubernetes role bindings, Active Directory or LDAP groups (the
+    new `ldap` extra) and HashiCorp Vault policies. It never reads a Kubernetes Secret or a Vault secret.
+  - `docker/Dockerfile.connector-runner` in the repository builds an image.
+
+### Changed
+- The README no longer registers the agent from code. Coriqo has refused the approver role to service accounts since
+  2026-11-19, so `register_agent` with a key answers 403. A person registers the agent and your code uses its id.
+
 ## [1.1.0] - 2026-11-24
 
 ### Added

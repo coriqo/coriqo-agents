@@ -34,4 +34,5 @@ This client promises that raw data stays in your process. A way around that matt
 
 ## Supported versions
 
-The latest release on PyPI. Fixes are not backported before `1.0`.
+The latest release on PyPI. Fixes land in the newest minor release of the current major version and are not
+backported to earlier ones.

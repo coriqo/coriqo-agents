@@ -14,8 +14,19 @@ the functions, as upstream.
 from __future__ import annotations
 
 import hashlib
+import hmac as _hmac
 import json
 from datetime import timezone
+
+try:
+    from cryptography.exceptions import InvalidSignature
+except ImportError:
+    # main() refuses to run without `cryptography` (_missing_library), because a
+    # signature that was never checked must not be reported as one that failed.
+    # Imported as a module, every signature check still fails closed; this
+    # stand-in keeps their `except InvalidSignature` clauses from crashing.
+    class InvalidSignature(Exception):
+        pass
 
 EXIT_OK = 0
 EXIT_TAMPER = 1        # signature invalid, or a hash link in the chain broke
@@ -242,7 +253,6 @@ def verify_signature(
         from cryptography.hazmat.primitives.asymmetric import ec
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
         from cryptography.hazmat.primitives.serialization import load_pem_public_key
-        from cryptography.exceptions import InvalidSignature
 
         if algorithm not in SUPPORTED_ALGORITHMS:
             print(f"  [ERROR] Unrecognised signature algorithm {algorithm!r} — "
@@ -276,10 +286,36 @@ def verify_signature(
         return False
 
 
-# ---------------------------------------------------------------------------
-# Global head log, SPEC.md §14
-# ---------------------------------------------------------------------------
-def _verify_tsa_offline(token_b64: str, sth_body: dict, tsa_ca_path: str | None) -> dict:
+_OID_CONTENT_TYPE = "1.2.840.113549.1.9.3"
+_OID_MESSAGE_DIGEST = "1.2.840.113549.1.9.4"
+_OID_CT_TSTINFO = "1.2.840.113549.1.9.16.1.4"
+
+
+class _TsaBindingError(Exception):
+    """The token's signed attributes do not commit to its TSTInfo, so a valid signature proves nothing about it."""
+
+
+def _tsa_signed_attrs_binding_error(attrs, content: bytes, hash_name: str, der_decoder, pyasn1_univ) -> str:
+    """'' when the signed attributes commit to `content` (the encapsulated TSTInfo): a contentType attribute of
+    id-ct-TSTInfo and a messageDigest attribute equal to hash(content), each present exactly once (RFC 5652 §5.3,
+    §11.1-11.2). Otherwise the reason, for the report."""
+    found: dict[str, list] = {}
+    for a in attrs:
+        found.setdefault(str(a["type"]), []).extend(a["values"])
+    digests, types = found.get(_OID_MESSAGE_DIGEST, []), found.get(_OID_CONTENT_TYPE, [])
+    if len(digests) != 1:
+        return "the token's signed attributes do not carry exactly one messageDigest"
+    if len(types) != 1 or str(der_decoder.decode(bytes(types[0]), asn1Spec=pyasn1_univ.ObjectIdentifier())[0]) \
+            != _OID_CT_TSTINFO:
+        return "the token's signed contentType is not a timestamp (id-ct-TSTInfo)"
+    claimed = bytes(der_decoder.decode(bytes(digests[0]), asn1Spec=pyasn1_univ.OctetString())[0])
+    if not _hmac.compare_digest(claimed, hashlib.new(hash_name, content).digest()):
+        return "the signed messageDigest does not match the timestamp content: the TSTInfo was altered after signing"
+    return ""
+
+
+def _verify_tsa_offline(token_b64: str, sth_body: dict, tsa_ca_path: str | None,
+                        expected_hash: bytes | None = None) -> dict:
     """
     Self-contained RFC 3161 TSA token check for the offline verifier — no
     import of Coriqo code, no network. Parses the DER TimeStampResp, confirms its
@@ -291,6 +327,10 @@ def _verify_tsa_offline(token_b64: str, sth_body: dict, tsa_ca_path: str | None)
     promise for --bundle-dir/--certificate. Requires pyasn1 + pyasn1_modules
     + rfc3161ng only when a bundle actually carries a tsa_token; a bundle
     with none never imports them.
+
+    expected_hash, when given, is the digest the token must cover instead of
+    SHA256(canonical sth_body): a timestamp renewal covers a chained hash
+    (_renewal_covered_hash), not the body itself.
     """
     import base64
 
@@ -299,12 +339,12 @@ def _verify_tsa_offline(token_b64: str, sth_body: dict, tsa_ca_path: str | None)
         from pyasn1.codec.der import decoder as der_decoder, encoder as der_encoder
         from pyasn1.type import univ as pyasn1_univ
         from cryptography import x509
-        from cryptography.exceptions import InvalidSignature
         from cryptography.hazmat.backends import default_backend
         from cryptography.hazmat.primitives import hashes
         from cryptography.hazmat.primitives.asymmetric import ec, padding
     except ImportError as exc:
-        return {"available": False, "detail": f"rfc3161ng not installed ({exc}) — cannot parse TSA token"}
+        return {"available": False, "missing_dependency": True,
+                "detail": f"rfc3161ng not installed ({exc}) — cannot parse TSA token"}
 
     try:
         token_der = base64.b64decode(token_b64)
@@ -315,7 +355,8 @@ def _verify_tsa_offline(token_b64: str, sth_body: dict, tsa_ca_path: str | None)
     except Exception as exc:  # noqa: BLE001
         return {"available": False, "detail": f"could not parse TSA token: {exc}"}
 
-    expected_hash = hashlib.sha256(_canonical_bytes(sth_body)).digest()
+    if expected_hash is None:
+        expected_hash = hashlib.sha256(_canonical_bytes(sth_body)).digest()
 
     signed_data = tst.getComponentByName("content")
     tstinfo_octets, _ = der_decoder.decode(
@@ -349,23 +390,32 @@ def _verify_tsa_offline(token_b64: str, sth_body: dict, tsa_ca_path: str | None)
         content = bytes(der_decoder.decode(
             bytes(signed_data["contentInfo"]["content"]), asn1Spec=pyasn1_univ.OctetString(),
         )[0])
+        digest_oid = signer_info["digestAlgorithm"]["algorithm"]
+        signer_hash_name = rfc3161ng.oid_to_hash.get(digest_oid, "sha256")
+        signer_hash = getattr(hashes, signer_hash_name.upper())()
         attrs = signer_info["authenticatedAttributes"]
+        binding_error = ""
         if len(attrs):
             s = pyasn1_univ.SetOf()
             for i, a in enumerate(attrs):
                 s.setComponentByPosition(i, a)
             signed_bytes = der_encoder.encode(s)
+            # The signature covers the signed attributes, not the TSTInfo. Only the messageDigest attribute ties
+            # the two together (RFC 5652 §5.4); without this check a genuine signature could be kept while the
+            # TSTInfo, and so the message imprint, is swapped for one over any hash.
+            binding_error = _tsa_signed_attrs_binding_error(attrs, content, signer_hash_name, der_decoder,
+                                                            pyasn1_univ)
         else:
             signed_bytes = content
         signature = bytes(signer_info["encryptedDigest"])
-        digest_oid = signer_info["digestAlgorithm"]["algorithm"]
-        signer_hash_name = rfc3161ng.oid_to_hash.get(digest_oid, "sha256")
-        signer_hash = getattr(hashes, signer_hash_name.upper())()
         public_key = cert.public_key()
         if isinstance(public_key, ec.EllipticCurvePublicKey):
             public_key.verify(signature, signed_bytes, ec.ECDSA(signer_hash))
         else:
             public_key.verify(signature, signed_bytes, padding.PKCS1v15(), signer_hash)
+        if binding_error:
+            sig_detail = binding_error
+            raise _TsaBindingError(binding_error)
         signature_verified = True
         sig_detail = ""
 
@@ -391,6 +441,8 @@ def _verify_tsa_offline(token_b64: str, sth_body: dict, tsa_ca_path: str | None)
                     continue
     except InvalidSignature:
         sig_detail = "CMS signature does not verify"
+    except _TsaBindingError as exc:
+        sig_detail = str(exc)
     except Exception as exc:  # noqa: BLE001
         sig_detail = f"signature check failed: {exc}"
 

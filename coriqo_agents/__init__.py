@@ -37,6 +37,17 @@ from .client import (
 from .decorator import track_decision
 from .evals import METRIC_DIRECTIONS, eval_metric, hash_eval_artifact
 from .hashing import hash_value
+from .session_context import (
+    SessionContext,
+    child_session,
+    current_session,
+    extract,
+    extract_meta,
+    inject,
+    inject_meta,
+    start_session,
+    use_session,
+)
 from .webhook import handle_webhook
 
 __all__ = [
@@ -45,4 +56,6 @@ __all__ = [
     "track_decision", "handle_webhook", "external_ref", "hash_subject_ref", "OUTCOMES",
     "eval_metric", "hash_eval_artifact", "METRIC_DIRECTIONS",
     "buffer_path", "read_buffered_traces",
+    "SessionContext", "start_session", "child_session", "current_session", "use_session",
+    "inject", "inject_meta", "extract", "extract_meta",
 ]
